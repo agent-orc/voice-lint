@@ -76,20 +76,44 @@ void ModelOutput()
     var document = new DocumentDetail("doc", "test.md", "Test", "markdown", "en", "v1", 1, 0, 0,
         source, parsed.Html, parsed.Units, [], [], 0, new(1, 1, 0, []));
     const string valid = """{"schemaVersion":1,"documentVersion":"v1","reviewedUnitIds":["u-0"],"findings":[],"notes":[]}""";
-    try
+    void Accept(string name, string reply)
     {
-        var review = RunnerReviewService.ValidateOutput("Reviewed [\"u-0\"].\n" + valid, document, "r", "cli", "model");
-        Check(review.ReviewedUnitIds.SequenceEqual(["u-0"]), "ModelOutput quoted unit list in preface");
+        try
+        {
+            var review = RunnerReviewService.ValidateOutput(reply, document, "r", "cli", "model");
+            Check(review.ReviewedUnitIds.SequenceEqual(["u-0"]), $"ModelOutput accepts {name}");
+        }
+        catch (ApiError error) when (error.Status == 422) { Check(false, $"ModelOutput {name} returned 422"); }
     }
-    catch (ApiError error) when (error.Status == 422) { Check(false, "ModelOutput quoted unit list in preface"); }
-    foreach (var reply in new[] { valid, "Checked {review}.\n" + valid, "[info] Done.\n```json\n" + valid + "\n```" })
-        Check(RunnerReviewService.ValidateOutput(reply, document, "r", "cli", "model").ReviewedUnitIds.Length == 1, "ModelOutput complete review");
-    foreach (var (name, reply) in new[] { ("cut off", valid[..^1]), ("invalid", "invalid"),
-        ("truncated wrapper", "{\"review\":" + valid), ("truncated array", "[null,\n" + valid) })
+
+    Accept("review alone", valid);
+    Accept("fenced review", "```json\n" + valid + "\n```");
+    Accept("plain sentence", "Die Prüfung ist fertig.\n" + valid);
+    Accept("flat label", """{"label":"done"}""" + valid);
+    Accept("nested unit list", """{"units":["a","b"]}""" + "\n" + valid);
+    Accept("quoted unit list", "Reviewed [\"u-0\"].\n" + valid);
+    Accept("brace label", "Checked {review}.\n" + valid);
+    Accept("prefaced fence", "[info] Done.\n```json\n" + valid + "\n```");
+    Accept("mixed values", """true null 42 "escaped \" [ {" [{"units":[1,2]}]""" + valid);
+    Accept("last review", """{"schemaVersion":0}""" + valid);
+    Accept("depth 32", new string('[', 32) + new string(']', 32) + valid);
+
+    var longReply = new string('x', 200_000) + valid;
+    var timer = System.Diagnostics.Stopwatch.StartNew();
+    Accept("long preface", longReply);
+    Check(timer.Elapsed < TimeSpan.FromSeconds(2), $"ModelOutput long preface took {timer.ElapsedMilliseconds} ms");
+
+    foreach (var (name, reply) in new[] {
+        ("cut off", valid[..(valid.Length / 2)]), ("missing closing brace", valid[..^1]),
+        ("invalid", "invalid"), ("empty", ""), ("missing schemaVersion", """{"units":["a"]}"""),
+        ("truncated wrapper", "{\"review\":" + valid), ("truncated array", "[null,\n" + valid),
+        ("truncated string", "\"unfinished " + valid), ("closed wrapper", "{\"review\":" + valid + "}"),
+        ("trailing text", valid + " done"), ("trailing object", valid + "{}"),
+        ("trailing truncated value", valid + "["), ("depth 33", new string('[', 33) + new string(']', 33) + valid) })
     {
         var rejected = false;
         try { RunnerReviewService.ValidateOutput(reply, document, "r", "cli", "model"); }
-        catch (ApiError error) when (error.Status == 422) { rejected = true; }
+        catch (ApiError error) when (error.Status == 422 && error.Message == "Modellantwort enthält kein gültiges abschließendes Review-JSON.") { rejected = true; }
         Check(rejected, $"ModelOutput rejects {name}");
     }
 }

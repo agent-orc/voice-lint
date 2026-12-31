@@ -499,10 +499,7 @@ public sealed partial class RunnerReviewService : IDisposable
     public record ValidatedSemanticOutput(SemanticReviewFinding[] Findings, string[] ReviewedUnitIds, string[] Notes, string? TaskDisposition = null, string? TaskExplanation = null);
     public static ValidatedSemanticOutput ValidateOutput(string output, DocumentDetail document, string runId, string cli, string model, bool taskMode = false)
     {
-        var text = output.Trim();
-        var fence = Regex.Match(text, @"^```(?:json)?\s*([\s\S]*?)\s*```$", RegexOptions.IgnoreCase);
-        if (fence.Success) text = fence.Groups[1].Value;
-        using var parsed = ParseFinalObject(text);
+        using var parsed = ParseFinalObject(output);
         var root = parsed.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("schemaVersion", out var schema) || !schema.TryGetInt32(out var number) || number != 1 ||
             RequiredString(root, "documentVersion") != document.Version) throw new ApiError(422, "Modellausgabe hat ein unbekanntes Schema oder eine falsche Quellversion.");
@@ -547,19 +544,39 @@ public sealed partial class RunnerReviewService : IDisposable
     }
     private static JsonDocument ParseFinalObject(string text)
     {
-        // Skip closed CLI labels and unit lists, including quoted strings with escaped delimiters.
-        // Retrying at nested braces can accept a truncated wrapper as a review.
-        var start = Regex.Match(text, """[\[{](?!(?:[^"\[\]{}]|"(?:\\.|[^"\\])*")*[\]}])""");
-        if (start.Success)
+        var answer = text.TrimEnd();
+        if (answer.EndsWith("```", StringComparison.Ordinal)) answer = answer[..^3].TrimEnd();
+        ReadOnlySpan<byte> remaining = Encoding.UTF8.GetBytes(answer);
+        try
         {
-            var candidate = text.AsMemory(start.Index);
-            if (candidate.Span.EndsWith("```")) candidate = candidate[..^3];
-            try
+            // Only containers and quoted strings can hide a review in their contents.
+            // Consume each whole value, never restarting inside a broken wrapper.
+            while (!remaining.IsEmpty)
             {
-                return JsonDocument.Parse(candidate, new JsonDocumentOptions { MaxDepth = 32 });
+                var start = remaining.IndexOfAny((byte)'{', (byte)'[', (byte)'"');
+                if (start < 0) break;
+                remaining = remaining[start..];
+
+                // CLI prose can contain bare labels such as [info] or {review}.
+                var label = 1;
+                while (label < remaining.Length && char.IsAsciiLetter((char)remaining[label])) label++;
+                if (label > 1 && label < remaining.Length &&
+                    (remaining[0] == '[' && remaining[label] == ']' || remaining[0] == '{' && remaining[label] == '}'))
+                {
+                    remaining = remaining[(label + 1)..];
+                    continue;
+                }
+
+                var reader = new Utf8JsonReader(remaining, new JsonReaderOptions { MaxDepth = 32, AllowMultipleValues = true });
+                var value = JsonDocument.ParseValue(ref reader);
+                remaining = remaining[(int)reader.BytesConsumed..];
+                if (remaining.IsEmpty && value.RootElement.ValueKind == JsonValueKind.Object &&
+                    value.RootElement.TryGetProperty("schemaVersion", out _))
+                    return value;
+                value.Dispose();
             }
-            catch (JsonException) { }
         }
+        catch (JsonException) { }
         throw new ApiError(422, "Modellantwort enthält kein gültiges abschließendes Review-JSON.");
     }
     private static JsonElement RequiredArray(JsonElement item, string property)
