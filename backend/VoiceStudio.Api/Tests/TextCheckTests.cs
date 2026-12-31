@@ -35,6 +35,10 @@ void MarkdownFences()
 
 void MarkdownLinks()
 {
+    const string prose = "See [draft] and [unfinished";
+    var literal = DocumentParser.Parse(prose, "markdown");
+    Check(literal.Html.Contains($">{prose}</span>"), "MarkdownLinks preserves literal opening brackets in preview");
+
     foreach (var title in new[] { "\"powerful (\"", "'powerful )'", "\"powerful \\\" (\"" })
     {
         var link = DocumentParser.Parse($"[Read](https://example.org {title}) now.", "markdown");

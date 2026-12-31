@@ -152,7 +152,7 @@ public static class PreviewRenderer
             if (source[i] == '[')
             {
                 var close = source.IndexOf("](", i, StringComparison.Ordinal);
-                if (close < 0) { i++; continue; }
+                if (close < 0) { output.Append('['); i++; continue; }
                 var end = DocumentParser.MarkdownLinkEnd(source, close + 2, out var destinationEnd);
                 if (end >= 0)
                 {
