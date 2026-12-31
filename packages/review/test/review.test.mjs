@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import {
-  codePointOffsetToUtf16, createTextRange, getUnitText, selectionToTarget,
+  codePointOffsetToUtf16, createTextRange, createTextRanges, getUnitText, selectionToTarget,
   mountVoiceReview, createReviewClient, ReviewApiError
 } from '../dist/index.js';
 
@@ -51,6 +51,24 @@ test('UTF-16 ranges cross inline elements and preserve surrogate pairs and sourc
   assert.equal(codePointOffsetToUtf16(text, [...text].length), text.length);
   assert.throws(() => codePointOffsetToUtf16(text, 500), RangeError);
   assert.throws(() => codePointOffsetToUtf16(text, -1), RangeError);
+  dom.window.close();
+});
+
+test('ranges and selections reject either boundary inside a surrogate pair', () => {
+  const { dom, root, units, document } = fixture('<p data-voice-unit="u-1">Ö😀 English</p>');
+  const element = root.firstElementChild;
+  const selection = document.getSelection();
+  for (const [start, end] of [[1, 2], [2, 3]]) {
+    const range = document.createRange();
+    range.setStart(element.firstChild, start);
+    range.setEnd(element.firstChild, end);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    assert.equal(selectionToTarget(root, units, selection), null);
+    assert.equal(createTextRange(element, start, end), null);
+    assert.deepEqual(createTextRanges(element, start, end), []);
+  }
+  assert.equal(createTextRange(element, 1, 3).toString(), '😀');
   dom.window.close();
 });
 
@@ -123,6 +141,18 @@ test('mount/update/remount/dispose preserve DOM, selections, native listeners an
   assert.equal(calls, 1);
   assert.equal(document.querySelectorAll('[data-voice-overlay]').length, 0);
   assert.equal(root.innerHTML, original);
+  dom.window.close();
+});
+
+test('two findings on the same quote retain both IDs and distinct underline lanes', () => {
+  const { dom, root, units, document } = fixture();
+  mockLayout(dom.window);
+  const controller = mountVoiceReview({ root, units, feedback: [],
+    findings: [finding(), finding({ id: 'f-2', category: 'wording' })] });
+  const lines = [...document.querySelectorAll('[data-voice-mark]')];
+  assert.deepEqual(lines.map(line => line.dataset.voiceMark), ['f-1', 'f-2']);
+  assert.notEqual(lines[0].style.top, lines[1].style.top);
+  controller.dispose();
   dom.window.close();
 });
 

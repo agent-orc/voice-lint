@@ -142,6 +142,18 @@ test('quoted and technical content stays a candidate and zero matches is not app
   assert.ok(empty.coverage.unscannedRuleIds.includes('reader-goal'));
 });
 
+test('a single mixed-language sentence at the UTF-16 limit retains final cues in each language', () => {
+  const end = 'leistungsstark und powerful.';
+  const text = '😀 ' + 'a'.repeat(250000 - 4 - end.length) + ' ' + end;
+  assert.equal(text.length, 250000);
+  for (const [language, quote] of [['de', 'leistungsstark'], ['en', 'powerful']]) {
+    const result = findWritingSignals(text, { language });
+    assert.deepEqual(result.signals.map(signal => signal.quote), [quote]);
+    assert.equal(result.signals[0].start, text.indexOf(quote));
+    assert.equal(result.coverage.truncated, false);
+  }
+});
+
 test('bounded surface results stay in document order and disclose truncation', () => {
   const text = 'powerful '.repeat(1000);
   const result = findWritingSignals(text, { maxSignals: 3 });

@@ -97,11 +97,10 @@ public static class PreviewRenderer
         {
             if (lm.Length == 0) continue; var line = lm.Value.TrimEnd('\r', '\n');
             if (frontmatter) { if (lm.Index > 0 && line.Trim() == "---") frontmatter = false; continue; }
-            var f = Regex.Match(line, @"^\s*(`{3,}|~{3,})");
-            if (f.Success)
+            if (DocumentParser.TryUpdateMarkdownFence(line, ref fence))
             {
-                CloseList(); if (fence.Length == 0) { fence = f.Value.Trim(); output.Append("<pre data-voice-exclude><code>"); }
-                else if (f.Value.Trim()[0] == fence[0] && f.Value.Trim().Length >= fence.Length) { fence = ""; output.Append("</code></pre>"); }
+                CloseList();
+                output.Append(fence.Length > 0 ? "<pre data-voice-exclude><code>" : "</code></pre>");
                 continue;
             }
             if (fence.Length > 0) { output.Append(E(line)).Append('\n'); continue; }
@@ -152,7 +151,8 @@ public static class PreviewRenderer
             if (source[i] == '\\' && i + 1 < source.Length) { output.Append(E(source.Substring(i + 1, 1))); i += 2; continue; }
             if (source[i] == '[')
             {
-                var close = source.IndexOf("](", i, StringComparison.Ordinal); var end = close >= 0 ? source.IndexOf(')', close + 2) : -1;
+                var close = source.IndexOf("](", i, StringComparison.Ordinal);
+                var end = close >= 0 ? DocumentParser.MarkdownLinkEnd(source, close + 2) : -1;
                 if (end >= 0) { var href = source[(close + 2)..end]; output.Append(SafeHref(href) ? "<a href=\"" + E(href) + "\" data-voice-href=\"" + E(href) + "\">" : "<span>"); output.Append(Inline(source[(i + 1)..close])).Append(SafeHref(href) ? "</a>" : "</span>"); i = end + 1; continue; }
             }
             if (source[i] is '*' or '_')

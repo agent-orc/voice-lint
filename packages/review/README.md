@@ -159,6 +159,8 @@ or configure the consuming app's local development proxy.
 
 All review offsets are **UTF-16 code units**, zero-based and half-open. This is
 the coordinate system used by JavaScript string slices and browser text ranges.
+Both range helpers and `selectionToTarget` reject a boundary between the two
+code units of a surrogate pair. In `A😀B`, the emoji occupies `[1, 3)`.
 `codePointOffsetToUtf16(text, offset)` explicitly converts offsets from a
 Unicode-code-point analysis engine. Do not pass Voice Lint core spans directly
 without converting their declared encoding.

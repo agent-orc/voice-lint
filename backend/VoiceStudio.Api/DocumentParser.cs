@@ -65,7 +65,7 @@ public static partial class DocumentParser
             if (markdown && (raw[i] is '*' or '_' or '~' || raw[i] == '[' || raw[i] == '!' && i + 1 < raw.Length && raw[i + 1] == '[')) { i++; continue; }
             if (markdown && raw[i] == ']' && i + 1 < raw.Length && raw[i + 1] == '(')
             {
-                var close = raw.IndexOf(')', i + 2);
+                var close = MarkdownLinkEnd(raw, i + 2);
                 if (close >= 0) { i = close + 1; continue; }
             }
             if (markdown && raw[i] == '\\' && i + 1 < raw.Length)
@@ -139,6 +139,37 @@ public static partial class DocumentParser
         return new(units.ToArray(), PreviewRenderer.Html(source, units, lang), excluded, lang);
     }
 
+    internal static int MarkdownLinkEnd(string text, int destinationStart)
+    {
+        var depth = 1;
+        for (var i = destinationStart; i < text.Length; i++)
+        {
+            if (text[i] == '\\') { i++; continue; }
+            if (text[i] == '(') depth++;
+            else if (text[i] == ')')
+            {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+        return -1;
+    }
+
+    internal static bool TryUpdateMarkdownFence(string line, ref string fence)
+    {
+        var marker = Regex.Match(line, @"^\s{0,3}(`{3,}|~{3,})");
+        if (!marker.Success) return false;
+        var run = marker.Groups[1].Value;
+        if (fence.Length == 0) fence = run;
+        else
+        {
+            if (run[0] != fence[0] || run.Length < fence.Length || !line.AsSpan(marker.Length).Trim().IsEmpty)
+                return false;
+            fence = "";
+        }
+        return true;
+    }
+
     private static ParsedDocument Markdown(string source)
     {
         var units = new List<MappedUnit>();
@@ -147,7 +178,7 @@ public static partial class DocumentParser
         var germanWords = Regex.Matches(source, @"\b(der|die|das|und|ein|eine|für|mit|wird|ist)\b", RegexOptions.IgnoreCase).Count;
         var englishWords = Regex.Matches(source, @"\b(the|and|this|with|for|is|are|your|you)\b", RegexOptions.IgnoreCase).Count;
         var lang = explicitLanguage.Success ? explicitLanguage.Groups[1].Value.ToLowerInvariant() : germanWords > englishWords ? "de" : "en";
-        var inFence = false;
+        var fence = "";
         var inFrontmatter = source.StartsWith("---\n") || source.StartsWith("---\r\n");
         var excluded = 0;
         var offset = 0;
@@ -157,8 +188,12 @@ public static partial class DocumentParser
             var line = segment.Value.TrimEnd('\r', '\n');
             offset = segment.Index;
             if (inFrontmatter) { if (offset > 0 && line.Trim() == "---") { inFrontmatter = false; excluded++; } continue; }
-            if (Regex.IsMatch(line, @"^\s*(```|~~~)")) { inFence = !inFence; excluded++; continue; }
-            if (inFence || line.StartsWith("    ") || Regex.IsMatch(line, @"^\s*(<!--|<script\b|<style\b)", RegexOptions.IgnoreCase)) { excluded++; continue; }
+            if (TryUpdateMarkdownFence(line, ref fence) || fence.Length > 0 || line.StartsWith("    ") ||
+                Regex.IsMatch(line, @"^\s*(<!--|<script\b|<style\b)", RegexOptions.IgnoreCase))
+            {
+                excluded++;
+                continue;
+            }
             if (string.IsNullOrWhiteSpace(line) || Regex.IsMatch(line, @"^\s*([-*_])(?:\s*\1){2,}\s*$")) continue;
             var prefix = Regex.Match(line, @"^\s{0,3}(?:(#{1,6})\s+|(?:[-+*]|\d+[.)])\s+|>\s*)");
             var kind = prefix.Groups[1].Success ? $"h{prefix.Groups[1].Length}" : prefix.Value.Contains('>') ? "blockquote" : "p";

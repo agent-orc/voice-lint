@@ -38,13 +38,19 @@ export function findUnitElement(root: HTMLElement, unitId: string): HTMLElement 
   return null;
 }
 
+function validSpan(text: string, start: number, end: number): boolean {
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > text.length) return false;
+  // A supplementary code point beginning just before a boundary straddles it.
+  return (text.codePointAt(start - 1) ?? 0) <= 0xffff && (text.codePointAt(end - 1) ?? 0) <= 0xffff;
+}
+
 /** Resolve a half-open UTF-16 span across inline markup, without modifying it.
  * expectedText makes stale/mismatched DOM anchors fail closed. */
 export function createTextRange(element: HTMLElement, start: number, end: number, expectedText?: string): Range | null {
   const segments = textSegments(element);
   const text = segments.map(segment => segment.node.data).join('');
   if (expectedText !== undefined && text !== expectedText) return null;
-  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > text.length) return null;
+  if (!validSpan(text, start, end)) return null;
   const first = segments.find(segment => segment.end > start);
   const last = segments.find(segment => segment.start < end && segment.end >= end);
   if (!first || !last) return null;
@@ -60,7 +66,7 @@ export function createTextRanges(element: HTMLElement, start: number, end: numbe
   const segments = textSegments(element);
   const text = segments.map(segment => segment.node.data).join('');
   if (expectedText !== undefined && text !== expectedText) return [];
-  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > text.length) return [];
+  if (!validSpan(text, start, end)) return [];
   return segments.filter(segment => segment.end > start && segment.start < end).map(segment => {
     const range = element.ownerDocument.createRange();
     range.setStart(segment.node, Math.max(0, start - segment.start));
@@ -104,7 +110,7 @@ export function selectionToTarget(root: HTMLElement, units: readonly TextUnit[],
   // Reject it; selections wholly on either side retain correct unit offsets.
   if (selected !== contents.textContent) return null;
   const end = start + selected.length;
-  if (!selected.trim() || unit.text.slice(start, end) !== selected) return null;
+  if (!selected.trim() || !validSpan(unit.text, start, end) || unit.text.slice(start, end) !== selected) return null;
   return { unitId: unit.id, start, end, quote: selected };
 }
 

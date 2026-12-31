@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="Tests/**/*.cs" />
     <Content Include="TypeScriptExtractor.mjs" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../knowledge/rules.json" Link="rules.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

@@ -547,21 +547,18 @@ public sealed partial class RunnerReviewService : IDisposable
     }
     private static JsonDocument ParseFinalObject(string text)
     {
-        try { return JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 32 }); } catch (JsonException) { }
-        // Allow a short CLI/model preface before the final JSON object. Parse
-        // candidate objects as JSON, never strip content with a greedy regex.
-        for (var i = text.IndexOf('{'); i >= 0; i = text.IndexOf('{', i + 1))
+        // Skip prose and plain CLI labels like [info] or {review}, then parse the entire envelope.
+        // Retrying at nested braces can accept a truncated wrapper as a review.
+        var start = Regex.Match(text, @"[\[{](?![^""\[\]{}]*[\]}])");
+        if (start.Success)
         {
+            var candidate = text.AsMemory(start.Index);
+            if (candidate.Span.EndsWith("```")) candidate = candidate[..^3];
             try
             {
-                var candidate = text[i..].Trim();
-                if (candidate.EndsWith("```")) candidate = candidate[..^3].TrimEnd();
-                var parsed = JsonDocument.Parse(candidate, new JsonDocumentOptions { MaxDepth = 32 });
-                if (parsed.RootElement.TryGetProperty("schemaVersion", out _)) return parsed;
-                parsed.Dispose();
+                return JsonDocument.Parse(candidate, new JsonDocumentOptions { MaxDepth = 32 });
             }
             catch (JsonException) { }
-            if (i == text.Length - 1) break;
         }
         throw new ApiError(422, "Modellantwort enthält kein gültiges abschließendes Review-JSON.");
     }
