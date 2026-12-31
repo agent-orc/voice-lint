@@ -97,6 +97,13 @@ void ModelOutput()
     Accept("mixed values", """true null 42 "escaped \" [ {" [{"units":[1,2]}]""" + valid);
     Accept("complete numbers", "-1.25e+3\n0" + valid);
     Accept("numbered prose", "Reviewed 2 units in 10ms.\n" + valid);
+    Accept("bullet list", "- Checked wording\n- Checked claims\n" + valid);
+    Accept("numbered list", "1. Check wording\n2. Check claims\n" + valid);
+    Accept("date", "Geprüft am 2026-12-31\n" + valid);
+    Accept("version", "Version 1.2.0\n" + valid);
+    Accept("bracketed remark", "[see below]\n" + valid);
+    Accept("truncated exponent", "1e+\n" + valid);
+    Accept("truncated fraction", "-2.\n" + valid);
     Accept("last review", """{"schemaVersion":0}""" + valid);
     Accept("depth 32", new string('[', 32) + new string(']', 32) + valid);
 
@@ -109,7 +116,7 @@ void ModelOutput()
         ("cut off", valid[..(valid.Length / 2)]), ("missing closing brace", valid[..^1]),
         ("invalid", "invalid"), ("empty", ""), ("missing schemaVersion", """{"units":["a"]}"""),
         ("truncated wrapper", "{\"review\":" + valid), ("truncated array", "[null,\n" + valid),
-        ("truncated exponent", "1e+\n" + valid), ("truncated fraction", "-2.\n" + valid),
+        ("quoted remark", "[see \"below\"]\n" + valid), ("nested remark", "[see [below]]\n" + valid),
         ("truncated string", "\"unfinished " + valid), ("closed wrapper", "{\"review\":" + valid + "}"),
         ("trailing text", valid + " done"), ("trailing object", valid + "{}"),
         ("trailing truncated value", valid + "["), ("depth 33", new string('[', 33) + new string(']', 33) + valid) })

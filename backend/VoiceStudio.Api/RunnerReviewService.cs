@@ -552,32 +552,20 @@ public sealed partial class RunnerReviewService : IDisposable
             // Consume each whole value, never restarting inside a broken wrapper.
             while (!remaining.IsEmpty)
             {
-                remaining = remaining.TrimStart(" \t\r\n"u8);
-                var end = remaining.IndexOfAny(" \t\r\n{[\""u8);
-                if (end < 0) break;
-                if (end > 0)
-                {
-                    // Bound numbers at the next value so 42{...} works too.
-                    // Leave prose with embedded digits (e.g. 10ms) alone.
-                    var token = remaining[..end];
-                    var startsNumber = token[0] == '-' || char.IsAsciiDigit((char)token[0]);
-                    if (startsNumber && !token.ContainsAnyExcept("0123456789.eE+-"u8))
-                    {
-                        var number = new Utf8JsonReader(token);
-                        number.Read();
-                    }
-                    remaining = remaining[end..];
-                    continue;
-                }
+                var start = remaining.IndexOfAny("{[\""u8);
+                if (start < 0) break;
+                remaining = remaining[start..];
 
-                // CLI prose can contain bare labels such as [info] or {review}.
-                var label = 1;
-                while (label < remaining.Length && char.IsAsciiLetter((char)remaining[label])) label++;
-                if (label > 1 && label < remaining.Length &&
-                    (remaining[0] == '[' && remaining[label] == ']' || remaining[0] == '{' && remaining[label] == '}'))
+                // A flat, unquoted pair such as [see below] cannot enclose a review.
+                if (remaining[0] is (byte)'[' or (byte)'{')
                 {
-                    remaining = remaining[(label + 1)..];
-                    continue;
+                    var end = remaining[1..].IndexOfAny("[]{}\""u8) + 1;
+                    var closing = remaining[0] == '[' ? ']' : '}';
+                    if (end > 0 && remaining[end] == closing)
+                    {
+                        remaining = remaining[(end + 1)..];
+                        continue;
+                    }
                 }
 
                 var reader = new Utf8JsonReader(remaining, new JsonReaderOptions { MaxDepth = 32, AllowMultipleValues = true });
