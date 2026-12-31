@@ -90,20 +90,20 @@ public static class PreviewRenderer
 
     public static string Markdown(string source, IReadOnlyList<MappedUnit> units, string language)
     {
-        var output = new StringBuilder("<main class=\"voice-markdown\">"); var fence = "";
+        var output = new StringBuilder("<main class=\"voice-markdown\">"); var fence = new DocumentParser.MarkdownFence();
         var frontmatter = source.StartsWith("---\n") || source.StartsWith("---\r\n"); string? listTag = null;
         void CloseList() { if (listTag is not null) { output.Append("</").Append(listTag).Append('>'); listTag = null; } }
         foreach (Match lm in Regex.Matches(source, @"[^\r\n]*(?:\r\n|\n|\r|$)"))
         {
             if (lm.Length == 0) continue; var line = lm.Value.TrimEnd('\r', '\n');
             if (frontmatter) { if (lm.Index > 0 && line.Trim() == "---") frontmatter = false; continue; }
-            if (DocumentParser.TryUpdateMarkdownFence(line, ref fence))
+            if (fence.TryUpdate(line))
             {
                 CloseList();
-                output.Append(fence.Length > 0 ? "<pre data-voice-exclude><code>" : "</code></pre>");
+                output.Append(fence.IsOpen ? "<pre data-voice-exclude><code>" : "</code></pre>");
                 continue;
             }
-            if (fence.Length > 0) { output.Append(E(line)).Append('\n'); continue; }
+            if (fence.IsOpen) { output.Append(E(line)).Append('\n'); continue; }
             if (string.IsNullOrWhiteSpace(line)) { CloseList(); continue; }
             var unit = units.FirstOrDefault(u => u.Unit.SourceSpan.Start >= lm.Index && u.Unit.SourceSpan.End <= lm.Index + lm.Length);
             if (unit is null) { CloseList(); if (line.StartsWith("    ")) output.Append("<pre data-voice-exclude><code>").Append(E(line[4..])).Append("</code></pre>"); continue; }
@@ -119,7 +119,7 @@ public static class PreviewRenderer
             if (tag.StartsWith('h')) raw = Regex.Replace(raw, @"\s+#+\s*$", "");
             output.Append('<').Append(tag).Append("><span data-voice-unit=\"").Append(E(unit.Unit.Id)).Append("\">").Append(Inline(raw)).Append("</span></").Append(tag).Append('>');
         }
-        if (fence.Length > 0) output.Append("</code></pre>"); CloseList(); output.Append("</main>");
+        if (fence.IsOpen) output.Append("</code></pre>"); CloseList(); output.Append("</main>");
         return Wrap(output.ToString(), language, ReadingCss);
     }
 
@@ -152,8 +152,17 @@ public static class PreviewRenderer
             if (source[i] == '[')
             {
                 var close = source.IndexOf("](", i, StringComparison.Ordinal);
-                var end = close >= 0 ? DocumentParser.MarkdownLinkEnd(source, close + 2) : -1;
-                if (end >= 0) { var href = source[(close + 2)..end]; output.Append(SafeHref(href) ? "<a href=\"" + E(href) + "\" data-voice-href=\"" + E(href) + "\">" : "<span>"); output.Append(Inline(source[(i + 1)..close])).Append(SafeHref(href) ? "</a>" : "</span>"); i = end + 1; continue; }
+                if (close < 0) { i++; continue; }
+                var end = DocumentParser.MarkdownLinkEnd(source, close + 2, out var destinationEnd);
+                if (end >= 0)
+                {
+                    var href = source[(close + 2)..destinationEnd];
+                    var safe = SafeHref(href);
+                    output.Append(safe ? "<a href=\"" + E(href) + "\" data-voice-href=\"" + E(href) + "\">" : "<span>");
+                    output.Append(Inline(source[(i + 1)..close])).Append(safe ? "</a>" : "</span>");
+                    i = end + 1;
+                    continue;
+                }
             }
             if (source[i] is '*' or '_')
             {

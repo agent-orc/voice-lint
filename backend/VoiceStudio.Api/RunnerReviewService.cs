@@ -547,9 +547,9 @@ public sealed partial class RunnerReviewService : IDisposable
     }
     private static JsonDocument ParseFinalObject(string text)
     {
-        // Skip prose and plain CLI labels like [info] or {review}, then parse the entire envelope.
+        // Skip closed CLI labels and unit lists, including quoted strings with escaped delimiters.
         // Retrying at nested braces can accept a truncated wrapper as a review.
-        var start = Regex.Match(text, @"[\[{](?![^""\[\]{}]*[\]}])");
+        var start = Regex.Match(text, """[\[{](?!(?:[^"\[\]{}]|"(?:\\.|[^"\\])*")*[\]}])""");
         if (start.Success)
         {
             var candidate = text.AsMemory(start.Index);

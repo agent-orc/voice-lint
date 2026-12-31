@@ -12,6 +12,16 @@ void Check(bool condition, string name)
 
 void MarkdownFences()
 {
+    foreach (var marker in new[] { "-", "1.", "12)" })
+    {
+        var indent = new string(' ', marker.Length + 1);
+        var source = $"{marker} item\n\n{indent}  ```\n{indent}  powerful\n{indent}```\n\nPowerful.";
+        var parsed = DocumentParser.Parse(source, "markdown");
+        Check(parsed.Units.Select(u => u.Text).SequenceEqual(["item", "Powerful."]) &&
+            DocumentParser.Analyze(parsed.Units) is [{ Quote: "Powerful" }] &&
+            parsed.Html.Contains("powerful\n</code></pre>") &&
+            parsed.Html.Contains("data-voice-unit=\"u-1\">Powerful."), $"MarkdownFences relative to {marker} item");
+    }
     foreach (var inner in new[] { "```", "~~~", "````text", "    ````" })
     {
         var source = $"````md\r\n{inner}\r\npowerful code\r\n`````\r\nLeistungsstarke Suche.";
@@ -25,6 +35,13 @@ void MarkdownFences()
 
 void MarkdownLinks()
 {
+    foreach (var title in new[] { "\"powerful (\"", "'powerful )'", "\"powerful \\\" (\"" })
+    {
+        var link = DocumentParser.Parse($"[Read](https://example.org {title}) now.", "markdown");
+        Check(link.Units is [{ Text: "Read now." }] && DocumentParser.Analyze(link.Units).Length == 0 &&
+            link.Html.Contains("<a href=\"https://example.org\" data-voice-href=\"https://example.org\">Read</a> now."),
+            $"MarkdownLinks quoted title {title}");
+    }
     const string source = "> „[Überblick 😀](https://example.org/a(b)/powerful)“ und Text.";
     var parsed = DocumentParser.Parse(source, "markdown");
     var unit = parsed.Units.Single();
@@ -55,6 +72,12 @@ void ModelOutput()
     var document = new DocumentDetail("doc", "test.md", "Test", "markdown", "en", "v1", 1, 0, 0,
         source, parsed.Html, parsed.Units, [], [], 0, new(1, 1, 0, []));
     const string valid = """{"schemaVersion":1,"documentVersion":"v1","reviewedUnitIds":["u-0"],"findings":[],"notes":[]}""";
+    try
+    {
+        var review = RunnerReviewService.ValidateOutput("Reviewed [\"u-0\"].\n" + valid, document, "r", "cli", "model");
+        Check(review.ReviewedUnitIds.SequenceEqual(["u-0"]), "ModelOutput quoted unit list in preface");
+    }
+    catch (ApiError error) when (error.Status == 422) { Check(false, "ModelOutput quoted unit list in preface"); }
     foreach (var reply in new[] { valid, "Checked {review}.\n" + valid, "[info] Done.\n```json\n" + valid + "\n```" })
         Check(RunnerReviewService.ValidateOutput(reply, document, "r", "cli", "model").ReviewedUnitIds.Length == 1, "ModelOutput complete review");
     foreach (var (name, reply) in new[] { ("cut off", valid[..^1]), ("invalid", "invalid"),

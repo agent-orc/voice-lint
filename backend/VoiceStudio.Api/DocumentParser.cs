@@ -65,7 +65,7 @@ public static partial class DocumentParser
             if (markdown && (raw[i] is '*' or '_' or '~' || raw[i] == '[' || raw[i] == '!' && i + 1 < raw.Length && raw[i + 1] == '[')) { i++; continue; }
             if (markdown && raw[i] == ']' && i + 1 < raw.Length && raw[i + 1] == '(')
             {
-                var close = MarkdownLinkEnd(raw, i + 2);
+                var close = MarkdownLinkEnd(raw, i + 2, out _);
                 if (close >= 0) { i = close + 1; continue; }
             }
             if (markdown && raw[i] == '\\' && i + 1 < raw.Length)
@@ -139,35 +139,69 @@ public static partial class DocumentParser
         return new(units.ToArray(), PreviewRenderer.Html(source, units, lang), excluded, lang);
     }
 
-    internal static int MarkdownLinkEnd(string text, int destinationStart)
+    internal static int MarkdownLinkEnd(string text, int destinationStart, out int destinationEnd)
     {
+        destinationEnd = -1;
         var depth = 1;
         for (var i = destinationStart; i < text.Length; i++)
         {
             if (text[i] == '\\') { i++; continue; }
+            if (depth == 1 && char.IsWhiteSpace(text[i]))
+            {
+                var titleStart = i;
+                while (titleStart < text.Length && char.IsWhiteSpace(text[titleStart])) titleStart++;
+                if (titleStart < text.Length && text[titleStart] is '"' or '\'')
+                {
+                    destinationEnd = i;
+                    var quote = text[titleStart];
+                    i = titleStart + 1;
+                    while (i < text.Length && text[i] != quote) i += text[i] == '\\' ? 2 : 1;
+                    i++;
+                    while (i < text.Length && char.IsWhiteSpace(text[i])) i++;
+                    return i < text.Length && text[i] == ')' ? i : -1;
+                }
+                i = titleStart - 1;
+                continue;
+            }
             if (text[i] == '(') depth++;
             else if (text[i] == ')')
             {
                 depth--;
-                if (depth == 0) return i;
+                if (depth == 0) { destinationEnd = i; return i; }
             }
         }
         return -1;
     }
 
-    internal static bool TryUpdateMarkdownFence(string line, ref string fence)
+    internal sealed class MarkdownFence
     {
-        var marker = Regex.Match(line, @"^\s{0,3}(`{3,}|~{3,})");
-        if (!marker.Success) return false;
-        var run = marker.Groups[1].Value;
-        if (fence.Length == 0) fence = run;
-        else
+        private int listIndent;
+        private string fence = "";
+        public bool IsOpen => fence.Length > 0;
+
+        public bool TryUpdate(string line)
         {
-            if (run[0] != fence[0] || run.Length < fence.Length || !line.AsSpan(marker.Length).Trim().IsEmpty)
-                return false;
-            fence = "";
+            var content = line.AsSpan();
+            var indent = content.Length - content.TrimStart(' ').Length;
+            if (!IsOpen && !content.IsWhiteSpace())
+            {
+                if (indent < listIndent) listIndent = 0;
+                var item = Regex.Match(line, @"^ {0,3}(?:[-+*]|\d+[.)]) {1,4}(?=\S)");
+                if (item.Success) listIndent = item.Length;
+            }
+            var relative = indent >= listIndent ? line[listIndent..] : line;
+            var marker = Regex.Match(relative, @"^\s{0,3}(`{3,}|~{3,})");
+            if (!marker.Success) return false;
+            var run = marker.Groups[1].Value;
+            if (!IsOpen) fence = run;
+            else
+            {
+                if (run[0] != fence[0] || run.Length < fence.Length || !relative.AsSpan(marker.Length).Trim().IsEmpty)
+                    return false;
+                fence = "";
+            }
+            return true;
         }
-        return true;
     }
 
     private static ParsedDocument Markdown(string source)
@@ -178,7 +212,7 @@ public static partial class DocumentParser
         var germanWords = Regex.Matches(source, @"\b(der|die|das|und|ein|eine|für|mit|wird|ist)\b", RegexOptions.IgnoreCase).Count;
         var englishWords = Regex.Matches(source, @"\b(the|and|this|with|for|is|are|your|you)\b", RegexOptions.IgnoreCase).Count;
         var lang = explicitLanguage.Success ? explicitLanguage.Groups[1].Value.ToLowerInvariant() : germanWords > englishWords ? "de" : "en";
-        var fence = "";
+        var fence = new MarkdownFence();
         var inFrontmatter = source.StartsWith("---\n") || source.StartsWith("---\r\n");
         var excluded = 0;
         var offset = 0;
@@ -188,7 +222,7 @@ public static partial class DocumentParser
             var line = segment.Value.TrimEnd('\r', '\n');
             offset = segment.Index;
             if (inFrontmatter) { if (offset > 0 && line.Trim() == "---") { inFrontmatter = false; excluded++; } continue; }
-            if (TryUpdateMarkdownFence(line, ref fence) || fence.Length > 0 || line.StartsWith("    ") ||
+            if (fence.TryUpdate(line) || fence.IsOpen || line.StartsWith("    ") ||
                 Regex.IsMatch(line, @"^\s*(<!--|<script\b|<style\b)", RegexOptions.IgnoreCase))
             {
                 excluded++;
