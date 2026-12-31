@@ -95,6 +95,8 @@ void ModelOutput()
     Accept("brace label", "Checked {review}.\n" + valid);
     Accept("prefaced fence", "[info] Done.\n```json\n" + valid + "\n```");
     Accept("mixed values", """true null 42 "escaped \" [ {" [{"units":[1,2]}]""" + valid);
+    Accept("complete numbers", "-1.25e+3\n0" + valid);
+    Accept("numbered prose", "Reviewed 2 units in 10ms.\n" + valid);
     Accept("last review", """{"schemaVersion":0}""" + valid);
     Accept("depth 32", new string('[', 32) + new string(']', 32) + valid);
 
@@ -107,6 +109,7 @@ void ModelOutput()
         ("cut off", valid[..(valid.Length / 2)]), ("missing closing brace", valid[..^1]),
         ("invalid", "invalid"), ("empty", ""), ("missing schemaVersion", """{"units":["a"]}"""),
         ("truncated wrapper", "{\"review\":" + valid), ("truncated array", "[null,\n" + valid),
+        ("truncated exponent", "1e+\n" + valid), ("truncated fraction", "-2.\n" + valid),
         ("truncated string", "\"unfinished " + valid), ("closed wrapper", "{\"review\":" + valid + "}"),
         ("trailing text", valid + " done"), ("trailing object", valid + "{}"),
         ("trailing truncated value", valid + "["), ("depth 33", new string('[', 33) + new string(']', 33) + valid) })

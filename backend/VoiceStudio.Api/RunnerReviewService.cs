@@ -549,13 +549,26 @@ public sealed partial class RunnerReviewService : IDisposable
         ReadOnlySpan<byte> remaining = Encoding.UTF8.GetBytes(answer);
         try
         {
-            // Only containers and quoted strings can hide a review in their contents.
             // Consume each whole value, never restarting inside a broken wrapper.
             while (!remaining.IsEmpty)
             {
-                var start = remaining.IndexOfAny((byte)'{', (byte)'[', (byte)'"');
-                if (start < 0) break;
-                remaining = remaining[start..];
+                remaining = remaining.TrimStart(" \t\r\n"u8);
+                var end = remaining.IndexOfAny(" \t\r\n{[\""u8);
+                if (end < 0) break;
+                if (end > 0)
+                {
+                    // Bound numbers at the next value so 42{...} works too.
+                    // Leave prose with embedded digits (e.g. 10ms) alone.
+                    var token = remaining[..end];
+                    var startsNumber = token[0] == '-' || char.IsAsciiDigit((char)token[0]);
+                    if (startsNumber && !token.ContainsAnyExcept("0123456789.eE+-"u8))
+                    {
+                        var number = new Utf8JsonReader(token);
+                        number.Read();
+                    }
+                    remaining = remaining[end..];
+                    continue;
+                }
 
                 // CLI prose can contain bare labels such as [info] or {review}.
                 var label = 1;
